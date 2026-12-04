@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { Chess } from "chess.js";
 import { requestBestMove, stopEngine } from "./ai/chessClient.js";
 import "./index.css";
@@ -8,6 +8,72 @@ const DEPTH_TIME_MS = { 2: 500, 3: 1200, 4: 2500 };
 
 const PIECE_TYPES = ["p", "r", "n", "b", "q", "k"];
 const PIECE_COLORS = ["w", "b"];
+
+const INITIAL_COUNTS = {
+  w: { p: 8, r: 2, n: 2, b: 2, q: 1, k: 1 },
+  b: { p: 8, r: 2, n: 2, b: 2, q: 1, k: 1 },
+};
+
+const PIECE_ORDER = ["q", "r", "b", "n", "p"];
+
+const BOARD_THEMES = {
+  walnutWarm: {
+    name: "Walnut Warm",
+    light: "linear-gradient(145deg, #eadbc2 0%, #cfb893 100%)",
+    dark: "linear-gradient(145deg, #6e4730 0%, #4a2e1d 100%)",
+    lightCoord: "#473423",
+    darkCoord: "#f3e5d0",
+  },
+  teakSlate: {
+    name: "Teak Slate",
+    light: "linear-gradient(145deg, #e4e7dc 0%, #c3cab8 100%)",
+    dark: "linear-gradient(145deg, #4a5848 0%, #313b30 100%)",
+    lightCoord: "#2d362c",
+    darkCoord: "#e2e8de",
+  },
+  warmCharcoal: {
+    name: "Warm Charcoal",
+    light: "linear-gradient(145deg, #e5dec9 0%, #c7bba0 100%)",
+    dark: "linear-gradient(145deg, #3b4452 0%, #252b36 100%)",
+    lightCoord: "#3c3528",
+    darkCoord: "#cbd5e1",
+  },
+  terracottaDusk: {
+    name: "Terracotta Dusk",
+    light: "linear-gradient(145deg, #efe0d1 0%, #d4b99e 100%)",
+    dark: "linear-gradient(145deg, #7c3f2a 0%, #522718 100%)",
+    lightCoord: "#4a2c1d",
+    darkCoord: "#fde8d7",
+  },
+  obsidianIvory: {
+    name: "Obsidian & Ivory",
+    light: "linear-gradient(145deg, #e2d5bc 0%, #c8b694 100%)",
+    dark: "linear-gradient(145deg, #16202c 0%, #0d131b 100%)",
+    lightCoord: "#3f3628",
+    darkCoord: "#94a3b8",
+  },
+  emeraldSlate: {
+    name: "Emerald Slate",
+    light: "linear-gradient(145deg, #d8eee4 0%, #9fd4be 100%)",
+    dark: "linear-gradient(145deg, #11382d 0%, #09201a 100%)",
+    lightCoord: "#183b30",
+    darkCoord: "#86efac",
+  },
+  crimsonNocturne: {
+    name: "Crimson Nocturne",
+    light: "linear-gradient(145deg, #f3dede 0%, #dfa9a9 100%)",
+    dark: "linear-gradient(145deg, #3b151c 0%, #210a0f 100%)",
+    lightCoord: "#4a1b22",
+    darkCoord: "#fca5a5",
+  },
+  cobaltAbyss: {
+    name: "Cobalt Abyss",
+    light: "linear-gradient(145deg, #dbeafe 0%, #93c5fd 100%)",
+    dark: "linear-gradient(145deg, #172554 0%, #0b132b 100%)",
+    lightCoord: "#1e3a8a",
+    darkCoord: "#93c5fd",
+  },
+};
 
 function getPieceImageSrc(color, type) {
   return `/pieces/${color}-${type}.png`;
@@ -194,12 +260,16 @@ function squareToCoords(square) {
 export default function App() {
   const [game, setGame] = useState(() => new Chess());
   const [selectedSquare, setSelectedSquare] = useState(null);
+  const [lastMoveSquares, setLastMoveSquares] = useState(null);
   const [depth, setDepth] = useState(3);
+  const [themeKey, setThemeKey] = useState("walnutWarm");
   const [isThinking, setIsThinking] = useState(false);
   const [stats, setStats] = useState({ lastTime: 0, lastMove: "-" });
   const [slidingMove, setSlidingMove] = useState(null);
   const [brokenImages, setBrokenImages] = useState(() => new Set());
   const slideTimerRef = useRef(null);
+
+  const currentTheme = BOARD_THEMES[themeKey] ?? BOARD_THEMES.obsidianIvory;
 
   const handleImageError = (key) => {
     setBrokenImages((prev) => {
@@ -224,6 +294,40 @@ export default function App() {
     };
   }, []);
 
+  const board = game.board();
+
+  const capturedPieces = useMemo(() => {
+    const remaining = {
+      w: { p: 0, r: 0, n: 0, b: 0, q: 0, k: 0 },
+      b: { p: 0, r: 0, n: 0, b: 0, q: 0, k: 0 },
+    };
+
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = board[r][c];
+        if (p) {
+          remaining[p.color][p.type] = (remaining[p.color][p.type] || 0) + 1;
+        }
+      }
+    }
+
+    const buildList = (color) => {
+      const list = [];
+      for (const type of PIECE_ORDER) {
+        const missing = Math.max(0, (INITIAL_COUNTS[color][type] || 0) - (remaining[color][type] || 0));
+        for (let i = 0; i < missing; i++) {
+          list.push({ color, type, id: `${color}-${type}-${i}` });
+        }
+      }
+      return list;
+    };
+
+    return {
+      capturedBlackByWhite: buildList("b"),
+      capturedWhiteByBlack: buildList("w"),
+    };
+  }, [board]);
+
   const triggerSlowMove = (moveObj, currentGame) => {
     const piece = currentGame.get(moveObj.from);
     const { row: fromRow, col: fromCol } = squareToCoords(moveObj.from);
@@ -233,6 +337,7 @@ export default function App() {
     const applied = updated.move(moveObj);
     if (!applied) return;
 
+    setLastMoveSquares({ from: applied.from, to: applied.to });
     setGame(updated);
 
     if (piece) {
@@ -327,6 +432,7 @@ export default function App() {
     setSlidingMove(null);
     setGame(new Chess());
     setSelectedSquare(null);
+    setLastMoveSquares(null);
     setIsThinking(false);
     setStats({ lastTime: 0, lastMove: "-" });
   };
@@ -341,8 +447,6 @@ export default function App() {
     return "Rândul tău (Alb)";
   };
 
-  const board = game.board();
-
   let checkedKingSquare = null;
   if (game.inCheck()) {
     const turnColor = game.turn();
@@ -356,7 +460,7 @@ export default function App() {
     }
   }
 
-  const boardSize = "min(98.5dvh, 84vw)";
+  const boardSize = "min(98.5dvh, 72vw)";
 
   const currentRow = slidingMove ? (slidingMove.active ? slidingMove.toRow : slidingMove.fromRow) : 0;
   const currentCol = slidingMove ? (slidingMove.active ? slidingMove.toCol : slidingMove.fromCol) : 0;
@@ -371,13 +475,13 @@ export default function App() {
         background: "radial-gradient(circle at 45% 50%, #111b27 0%, #070a0f 100%)",
         color: "#e2e8f0",
         display: "grid",
-        gridTemplateColumns: "minmax(0, 1fr) 200px",
+        gridTemplateColumns: "190px minmax(0, 1fr) 210px",
         alignItems: "center",
         justifyItems: "center",
         fontFamily: "system-ui, sans-serif",
         boxSizing: "border-box",
         padding: "4px 10px",
-        gap: "14px",
+        gap: "12px",
       }}
     >
       <style>{`
@@ -411,8 +515,8 @@ export default function App() {
             gap: 10px !important;
           }
           .chess-board-box {
-            width: min(76dvh, 96vw) !important;
-            height: min(76dvh, 96vw) !important;
+            width: min(72dvh, 96vw) !important;
+            height: min(72dvh, 96vw) !important;
           }
           .chess-side-rail {
             width: 100% !important;
@@ -430,7 +534,117 @@ export default function App() {
         }
       `}</style>
 
-      {/* Tabla de șah */}
+      {/* Stânga: Piese capturate */}
+      <aside
+        className="chess-left-rail"
+        style={{
+          width: "100%",
+          height: boardSize,
+          borderRight: "1px solid rgba(148, 163, 184, 0.16)",
+          paddingRight: "12px",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          gap: "12px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          <span
+            style={{
+              color: "#1BF5AF",
+              letterSpacing: "1.2px",
+              fontSize: "0.74rem",
+              fontWeight: 700,
+              textTransform: "uppercase",
+            }}
+          >
+            Capturate de tine
+          </span>
+          <div
+            style={{
+              minHeight: "88px",
+              padding: "8px",
+              borderRadius: "8px",
+              background: "rgba(15, 23, 42, 0.55)",
+              border: "1px solid rgba(148, 163, 184, 0.14)",
+              display: "grid",
+              gridTemplateColumns: "repeat(4, 1fr)",
+              gap: "4px",
+              alignContent: "start",
+            }}
+          >
+            {capturedPieces.capturedBlackByWhite.length === 0 ? (
+              <span style={{ gridColumn: "1 / -1", fontSize: "0.76rem", color: "#64748b" }}>Nicio piesă</span>
+            ) : (
+              capturedPieces.capturedBlackByWhite.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    aspectRatio: "1 / 1",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    background: "rgba(30, 41, 59, 0.45)",
+                    borderRadius: "4px",
+                  }}
+                >
+                  <ChessPiece type={item.type} color={item.color} brokenImages={brokenImages} onImageError={handleImageError} />
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          <span
+            style={{
+              color: "#f59e0b",
+              letterSpacing: "1.2px",
+              fontSize: "0.74rem",
+              fontWeight: 700,
+              textTransform: "uppercase",
+            }}
+          >
+            Capturate de AI
+          </span>
+          <div
+            style={{
+              minHeight: "88px",
+              padding: "8px",
+              borderRadius: "8px",
+              background: "rgba(15, 23, 42, 0.55)",
+              border: "1px solid rgba(148, 163, 184, 0.14)",
+              display: "grid",
+              gridTemplateColumns: "repeat(4, 1fr)",
+              gap: "4px",
+              alignContent: "start",
+            }}
+          >
+            {capturedPieces.capturedWhiteByBlack.length === 0 ? (
+              <span style={{ gridColumn: "1 / -1", fontSize: "0.76rem", color: "#64748b" }}>Nicio piesă</span>
+            ) : (
+              capturedPieces.capturedWhiteByBlack.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    aspectRatio: "1 / 1",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    background: "rgba(30, 41, 59, 0.45)",
+                    borderRadius: "4px",
+                  }}
+                >
+                  <ChessPiece type={item.type} color={item.color} brokenImages={brokenImages} onImageError={handleImageError} />
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* Centru: Tabla de șah */}
       <div
         className="chess-board-box"
         style={{
@@ -456,12 +670,19 @@ export default function App() {
             const square = `${fileChar}${rankChar}`;
             const isDark = (rIdx + cIdx) % 2 === 1;
             const isSelected = selectedSquare === square;
+            const isLastMove = lastMoveSquares && (lastMoveSquares.from === square || lastMoveSquares.to === square);
             const isInCheck = checkedKingSquare === square;
             const isCheckmateSquare = isInCheck && isCheckmate;
 
             const hidePieceDuringSlide = slidingMove && slidingMove.toRow === rIdx && slidingMove.toCol === cIdx;
 
-            let bg = isDark ? "linear-gradient(145deg, #16202c 0%, #0d131b 100%)" : "linear-gradient(145deg, #e2d5bc 0%, #c8b694 100%)";
+            let bg = isDark ? currentTheme.dark : currentTheme.light;
+
+            if (isLastMove) {
+              bg = isDark
+                ? "linear-gradient(145deg, rgba(161, 124, 24, 0.55) 0%, rgba(113, 63, 18, 0.72) 100%)"
+                : "linear-gradient(145deg, rgba(254, 240, 138, 0.78) 0%, rgba(250, 204, 21, 0.58) 100%)";
+            }
 
             if (isSelected) {
               bg = "linear-gradient(145deg, #2dd4bf 0%, #0f766e 100%)";
@@ -471,9 +692,12 @@ export default function App() {
               bg = "linear-gradient(145deg, rgba(239, 68, 68, 0.85) 0%, rgba(153, 27, 27, 0.95) 100%)";
             }
 
+            const squareClass = [isSelected ? "selected-square-glow" : "", !isSelected && isLastMove ? "last-move-glow" : ""].filter(Boolean).join(" ");
+
             return (
               <div
                 key={square}
+                className={squareClass || undefined}
                 onClick={() => handleSquareClick(square)}
                 style={{
                   width: "100%",
@@ -486,12 +710,11 @@ export default function App() {
                   justifyContent: "center",
                   cursor: "pointer",
                   position: "relative",
+                  transition: "box-shadow 160ms ease, background 180ms ease",
                   boxShadow:
                     isInCheck && !isCheckmateSquare
                       ? "inset 0 0 16px rgba(254, 202, 202, 0.75), 0 0 10px rgba(239, 68, 68, 0.45)"
-                      : isSelected
-                        ? "inset 0 0 12px rgba(255, 255, 255, 0.55)"
-                        : "inset 0 1px 1px rgba(255, 255, 255, 0.14)",
+                      : "inset 0 1px 1px rgba(255, 255, 255, 0.14)",
                 }}
               >
                 {isCheckmateSquare && <div className="checkmate-flash" />}
@@ -504,8 +727,8 @@ export default function App() {
                       left: "5px",
                       fontSize: "clamp(10px, 1.4vmin, 14px)",
                       fontWeight: "700",
-                      color: isDark ? "#94a3b8" : "#3f3628",
-                      opacity: 0.85,
+                      color: isSelected ? "#042f2e" : isDark ? currentTheme.darkCoord : currentTheme.lightCoord,
+                      opacity: 0.9,
                       pointerEvents: "none",
                       zIndex: 2,
                     }}
@@ -521,8 +744,8 @@ export default function App() {
                       right: "5px",
                       fontSize: "clamp(10px, 1.4vmin, 14px)",
                       fontWeight: "700",
-                      color: isDark ? "#94a3b8" : "#3f3628",
-                      opacity: 0.85,
+                      color: isSelected ? "#042f2e" : isDark ? currentTheme.darkCoord : currentTheme.lightCoord,
+                      opacity: 0.9,
                       pointerEvents: "none",
                       zIndex: 2,
                     }}
@@ -565,7 +788,7 @@ export default function App() {
         )}
       </div>
 
-      {/* Bandă verticală curată în dreapta */}
+      {/* Dreapta: Status, culoare tablă, adâncime AI, reset */}
       <aside
         className="chess-side-rail"
         style={{
@@ -576,7 +799,7 @@ export default function App() {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          gap: "12px",
+          gap: "10px",
           boxSizing: "border-box",
         }}
       >
@@ -595,10 +818,10 @@ export default function App() {
           <div
             style={{
               fontWeight: 600,
-              fontSize: "0.98rem",
+              fontSize: "0.95rem",
               lineHeight: 1.35,
               color: isCheckmate ? "#f87171" : "#f8fafc",
-              paddingBottom: "10px",
+              paddingBottom: "8px",
               borderBottom: "1px solid rgba(148, 163, 184, 0.14)",
             }}
           >
@@ -606,8 +829,31 @@ export default function App() {
           </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          <label style={{ display: "flex", flexDirection: "column", gap: "5px", fontSize: "0.82rem", color: "#94a3b8" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: "5px", fontSize: "0.8rem", color: "#94a3b8" }}>
+            <span>Culoare tablă</span>
+            <select
+              value={themeKey}
+              onChange={(e) => setThemeKey(e.target.value)}
+              style={{
+                backgroundColor: "rgba(17, 24, 39, 0.9)",
+                color: "#f8fafc",
+                border: "1px solid rgba(148, 163, 184, 0.25)",
+                padding: "7px 9px",
+                borderRadius: "6px",
+                fontSize: "0.84rem",
+                outline: "none",
+              }}
+            >
+              {Object.entries(BOARD_THEMES).map(([key, cfg]) => (
+                <option key={key} value={key}>
+                  {cfg.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label style={{ display: "flex", flexDirection: "column", gap: "5px", fontSize: "0.8rem", color: "#94a3b8" }}>
             <span>Adâncime AI</span>
             <select
               value={depth}
@@ -618,7 +864,7 @@ export default function App() {
                 border: "1px solid rgba(148, 163, 184, 0.25)",
                 padding: "7px 9px",
                 borderRadius: "6px",
-                fontSize: "0.88rem",
+                fontSize: "0.84rem",
                 outline: "none",
               }}
             >
@@ -637,7 +883,7 @@ export default function App() {
               padding: "9px 12px",
               borderRadius: "6px",
               fontWeight: 700,
-              fontSize: "0.9rem",
+              fontSize: "0.88rem",
               cursor: "pointer",
               width: "100%",
             }}
@@ -651,10 +897,10 @@ export default function App() {
             display: "flex",
             flexDirection: "column",
             gap: "6px",
-            fontSize: "0.82rem",
+            fontSize: "0.8rem",
             color: "#94a3b8",
             borderTop: "1px solid rgba(148, 163, 184, 0.14)",
-            paddingTop: "10px",
+            paddingTop: "8px",
           }}
         >
           <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
